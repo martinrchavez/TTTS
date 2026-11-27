@@ -195,7 +195,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;}
     <div>
       <h1>TTTS Laser Training Simulator</h1>
       <p class="lede">Practice fetoscopic laser photocoagulation for twin-to-twin transfusion syndrome.</p>
-      <p class="credit">Created by Dr Martin R Chavez and Dr Jose L Perio Ibanez from NYU AFCC. Version 3.0, 10/4/2026.</p>
+      <p class="credit">Created by Dr Martin R Chavez and Dr Jose L Perio Ibanez from NYU AFCC. Version 3.1 preview (fetoscope view).</p>
     </div>
     <div class="scope-hero" id="scopeHero" aria-hidden="true"></div>
   </header>
@@ -343,6 +343,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;}
         <button class="btn" id="rst" type="button">Start over</button>
         <button class="btn" id="scopeBtn" type="button" aria-pressed="false">Fetoscope view: off</button>
         <button class="btn" id="showTargetsBtn" type="button" aria-pressed="false">Show targets: off</button>
+        <button class="btn full" id="mirrorBtn" type="button" aria-pressed="false" hidden>Mirrored hands: off</button>
         <button class="btn full" id="flushBtn" type="button" aria-pressed="false">Lactated Ringer's flush: off</button>
         <button class="btn" id="imgBtn" type="button">Download image</button>
         <button class="btn" id="pdfBtn" type="button">Download PDF report</button>
@@ -514,6 +515,9 @@ var puffs=[],haze=0,puffSprite=null;
 var flushOn=false,flushMs=0,flushStart=0,flushK=0,drops=[];
 var panning=false,panStartX=0,panStartY=0,panStartPX=0,panStartPY=0;
 var scopeMode=false,showTargets=false,targetsShown=false;
+// fetoscope view: the view stays fixed and the placenta moves under it; the hand steers the scope tip
+var SCOPE_MAG=2,SCOPE_LAG_MS=110,camX=W/2,camY=H/2,camTX=W/2,camTY=H/2,handX=W/2,handY=H/2,wasScope=false;
+var mirrored=lsGet('ttts-mirrored')==='on';
 var state='ready';                 // ready | running | finished | editing
 var targets=[],vessels=[],savedMarks={};
 var edit=null;                     // {t:[{x,y}],v:[vessel],tool,size,stroke,undo}
@@ -547,6 +551,9 @@ function field(){return fields[fieldIdx];}
 function el(tag,text,cls){var e=document.createElement(tag);if(text!==undefined&&text!==null)e.textContent=text;if(cls)e.className=cls;return e;}
 function assess(){return mode==='assessment'&&!tutorial;}
 function limitMs(){return assess()?Math.max(0,CFG.assessmentMinutes||0)*60000:0;}
+function scopeView(){return scopeMode&&state!=='editing'&&state!=='finished';}
+function vz(){return scopeView()?zoom*SCOPE_MAG:zoom;}   // display scale; zoom itself stays the scope distance
+function setCamTarget(p){camTX=mirrored?W-p.x:p.x;camTY=mirrored?H-p.y:p.y;}
 function intensity(){return Math.pow(zoom,CFG.distanceEffect||0);}
 function setting(){return watts+' W, '+zoom.toFixed(1)+'\u00d7 zoom';}
 function logEvent(text){events.push({t:sessionMs,text:text});}
@@ -785,7 +792,7 @@ function initGame(idx){
   };
   src.src=field().image;
 
-  mx=W/2;my=H/2;wmx=W/2;wmy=H/2;
+  mx=W/2;my=H/2;wmx=W/2;wmy=H/2;camX=camTX=handX=W/2;camY=camTY=handY=H/2;
   setWatts(20);
   resetSession();
   if(animID)cancelAnimationFrame(animID);
@@ -949,6 +956,9 @@ function syncUi(){
   $('adminLoginBtn').hidden=admin||tut;
   $('editBtn').hidden=!admin||tut;$('copyMarksBtn').hidden=!admin||tut;
   $('adminLogoutBtn').hidden=!admin||!HAS_PW||tut;$('adminLogoutBtn').disabled=editing;
+  $('mirrorBtn').hidden=!scopeMode;$('mirrorBtn').disabled=editing||finished;
+  $('mirrorBtn').setAttribute('aria-pressed',mirrored);
+  setText('mirrorBtn','Mirrored hands: '+(mirrored?'on':'off'));
   $('scopeBtn').setAttribute('aria-pressed',scopeMode);
   setText('scopeBtn','Fetoscope view: '+(scopeMode?'on':'off'));
   $('showTargetsBtn').setAttribute('aria-pressed',showTargets);
@@ -963,6 +973,7 @@ function syncUi(){
   var hint;
   if(editing||tut)hint='';
   else if(finished)hint='Session finished. Each target is ringed with a tick or a cross. Start over to try again.';
+  else if(scopeMode)hint=(coarse?'Drag to steer the scope; press and hold to fire. Pinch to move closer.':'Move the mouse to steer the scope; the laser fires at the centre of the view. Hold the left button or the spacebar to fire. Scroll to move closer.')+(mirrored?' Mirrored hands is on: the view moves the opposite way to your hand, as it does through the port.':'');
   else if(coarse)hint='Press and hold to fire. Pinch to move closer. Drag with two fingers to pan.';
   else hint='Hold the left mouse button or the spacebar to fire. Scroll to move closer. Right-click and drag to pan.';
   setText('hint',hint);
@@ -1064,7 +1075,7 @@ function logSession(status){
   h.push({ts:Date.now(),trainee:trainee,pid:field().id,placenta:field().name,mode:assess()?'assessment':'practice',status:status,
     score:status==='finished'?r.score:null,done:r.done,total:r.total,timeS:Math.round(sessionMs/1000),fireS:+(firedMs/1000).toFixed(1),
     energyJ:Math.round(energyJ),onPct:Math.round(r.precision*100),bleeds:r.open+r.ctl,ctl:r.ctl,
-    bareJ:r.traced?Math.round(tissueJ):null,flushS:Math.round(flushMs/1000),flushMl:mlOf(flushMs),shown:targetsShown,scope:scopeMode,pulses:pulses});
+    bareJ:r.traced?Math.round(tissueJ):null,flushS:Math.round(flushMs/1000),flushMl:mlOf(flushMs),shown:targetsShown,scope:scopeMode,mirrored:scopeMode&&mirrored,pulses:pulses});
   saveHistory(h);
 }
 function histName(e){return e.trainee||'(no name)';}
@@ -1282,8 +1293,8 @@ function clampPan(){
   panX=Math.min(0,Math.max(W*(1-zoom),panX));
   panY=Math.min(0,Math.max(H*(1-zoom),panY));
 }
-function toWorld(sx,sy){return {x:(sx-panX)/zoom,y:(sy-panY)/zoom};}
-function toScreen(wx,wy){return {x:wx*zoom+panX,y:wy*zoom+panY};}
+function toWorld(sx,sy){var z=vz();return {x:(sx-panX)/z,y:(sy-panY)/z};}
+function toScreen(wx,wy){var z=vz();return {x:wx*z+panX,y:wy*z+panY};}
 
 /* ---------- coagulation: the mark whitens and widens with energy delivered ---------- */
 // radius of the coagulated area at a spot that has received E joules (adjusted for distance), at the current power
@@ -1345,7 +1356,7 @@ function spawnT(wx,wy,iv){
 }
 // index of the open bleed under the laser, or -1
 function getOI(){
-  for(var i=0;i<ohSrc.length;i++){var s=ohSrc[i];if(!s.dead&&Math.hypot(wmx-s.x,wmy-s.y)<EXTR/zoom)return i;}
+  for(var i=0;i<ohSrc.length;i++){var s=ohSrc[i];if(!s.dead&&Math.hypot(wmx-s.x,wmy-s.y)<EXTR/vz())return i;}
   return -1;
 }
 function openBleedNear(x,y,dist){
@@ -1452,8 +1463,20 @@ function drawVessels(ctx,list,stroke,strokeSize){
   }
   ctx.restore();
 }
+function fibreTip(){return {x:W/2+SCOPE_R*0.42,y:H/2+SCOPE_R*0.55};}
+// the laser fibre sits in the working channel and shows at the edge of the image
+function drawFibre(){
+  var t=fibreTip(),a=Math.atan2(t.y-H/2,t.x-W/2),ex=W/2+Math.cos(a)*SCOPE_R,ey=H/2+Math.sin(a)*SCOPE_R;
+  cx.save();cx.beginPath();cx.arc(W/2,H/2,SCOPE_R-3,0,Math.PI*2);cx.clip();
+  cx.lineCap='round';cx.strokeStyle='rgba(30,30,32,0.95)';cx.lineWidth=13;
+  cx.beginPath();cx.moveTo(ex+(ex-t.x),ey+(ey-t.y));cx.lineTo(t.x,t.y);cx.stroke();
+  cx.strokeStyle='rgba(205,205,210,0.55)';cx.lineWidth=3;
+  cx.beginPath();cx.moveTo(ex+(ex-t.x),ey+(ey-t.y));cx.lineTo(t.x,t.y);cx.stroke();
+  cx.restore();
+}
+var SCOPE_R=285;
 function drawScopeMask(){
-  var radius=160;
+  var radius=SCOPE_R,mx=W/2,my=H/2;
   cx.save();
   cx.beginPath();cx.rect(0,0,W,H);cx.arc(mx,my,radius,0,Math.PI*2,true);
   cx.fillStyle='#000';cx.fill('evenodd');
@@ -1464,10 +1487,6 @@ function drawScopeMask(){
   var grad=cx.createRadialGradient(mx,my,radius*0.5,mx,my,radius);
   grad.addColorStop(0,'rgba(0,0,0,0)');grad.addColorStop(1,'rgba(0,0,0,0.45)');
   cx.beginPath();cx.arc(mx,my,radius,0,Math.PI*2);cx.fillStyle=grad;cx.fill();
-  cx.strokeStyle='rgba(255,50,50,0.35)';cx.lineWidth=0.8;cx.setLineDash([4,4]);
-  cx.beginPath();cx.moveTo(mx-radius,my);cx.lineTo(mx+radius,my);cx.stroke();
-  cx.beginPath();cx.moveTo(mx,my-radius);cx.lineTo(mx,my+radius);cx.stroke();
-  cx.setLineDash([]);
   cx.restore();
   return radius;
 }
@@ -1483,17 +1502,30 @@ function frame(ts){
   var flushing=flushOn&&!editing&&!finished;
   if(flushing&&state==='running')flushMs+=dt;
   var f=intensity();
+  var sv=scopeView();
+  if(sv){
+    // the scope tip follows the hand with a little lag, as a rigid scope through a port does
+    if(!wasScope){camX=camTX;camY=camTY;}
+    var k=1-Math.exp(-dt/SCOPE_LAG_MS);camX+=(camTX-camX)*k;camY+=(camTY-camY)*k;
+    var zz=vz();panX=W/2-camX*zz;panY=H/2-camY*zz;
+    mx=W/2;my=H/2;wmx=camX;wmy=camY;
+  }else if(wasScope){
+    if(state==='finished'){panX=0;panY=0;zoom=1;}   // review the whole placenta after a scope session
+    clampPan();aim({x:handX,y:handY});
+  }
+  wasScope=sv;
+  var VZ=vz();
 
   cx.setTransform(1,0,0,1,0,0);
   cx.clearRect(0,0,W,H);
   cx.save();
-  cx.setTransform(zoom,0,0,zoom,panX,panY);
+  cx.setTransform(VZ,0,0,VZ,panX,panY);
   if(bgOK)cx.drawImage(bg,0,0,W,H);
   else{cx.fillStyle='#1a0505';cx.fillRect(0,0,W,H);}
   cx.drawImage(oc,0,0);
-  if(editing){drawVessels(cx,edit.v,edit.stroke,edit.size);drawTargets(cx,edit.t,'edit',zoom);}
-  else if(finished){if(mapOn)drawEnergyMap(cx);drawTargets(cx,targets,'reveal',zoom);}
-  else if(showTargets)drawTargets(cx,targets,'live',zoom);
+  if(editing){drawVessels(cx,edit.v,edit.stroke,edit.size);drawTargets(cx,edit.t,'edit',VZ);}
+  else if(finished){if(mapOn)drawEnergyMap(cx);drawTargets(cx,targets,'reveal',VZ);}
+  else if(showTargets)drawTargets(cx,targets,'live',VZ);
   cx.restore();
 
   // heat fades everywhere, all the time
@@ -1566,7 +1598,7 @@ function frame(ts){
   // the flush washes blood out of the view, faster than an open bleed can cloud it
   if(flushing)haze=Math.max(0,haze-CFG.flushClearPerSecond*dt/1000);
 
-  cx.save();cx.setTransform(zoom,0,0,zoom,panX,panY);
+  cx.save();cx.setTransform(VZ,0,0,VZ,panX,panY);
   for(i=tendrils.length-1;i>=0;i--){
     var s=tendrils[i];s.wobble+=s.wobbleSpd;
     s.vx+=s.drift+Math.sin(s.wobble)*0.08;s.vx*=0.98;s.vy-=0.012;s.vy=Math.max(s.vy,-3.5);
@@ -1617,7 +1649,7 @@ function frame(ts){
   // fluid streaming from the point the laser is aimed at while the flush is on:
   // a 45-degree fan pointing the way the beam travels (from the scope toward the aiming point)
   if(flushing){
-    var fsrc=toScreen(GX,GY),fdx=mx-fsrc.x,fdy=my-fsrc.y;
+    var fsrc=sv?fibreTip():toScreen(GX,GY),fdx=mx-fsrc.x,fdy=my-fsrc.y;
     var fdir=(Math.hypot(fdx,fdy)<1)?-Math.PI/2:Math.atan2(fdy,fdx);
     for(i=0;i<3;i++){
       var ang=fdir+(Math.random()-0.5)*Math.PI/4,spd=140+Math.random()*300,off=6+Math.random()*8;
@@ -1640,22 +1672,22 @@ function frame(ts){
   if(flash){
     var fs=toScreen(flash.x,flash.y);
     cx.save();cx.globalAlpha=flash.life*0.55;cx.strokeStyle='rgba(220,200,200,0.55)';cx.lineWidth=2;
-    cx.beginPath();cx.arc(fs.x,fs.y,(flash.r*zoom)*(1+(1-flash.life)*0.6),0,Math.PI*2);cx.stroke();
+    cx.beginPath();cx.arc(fs.x,fs.y,(flash.r*VZ)*(1+(1-flash.life)*0.6),0,Math.PI*2);cx.stroke();
     cx.restore();flash.life-=0.07;if(flash.life<=0)flash=null;
   }
 
   var scope=scopeMode&&!editing&&!finished,scopeR=0;
-  if(scope)scopeR=drawScopeMask();
+  if(scope){scopeR=drawScopeMask();drawFibre();}
 
   if(down){
-    var gun=toScreen(GX,GY);
+    var gun=scope?fibreTip():toScreen(GX,GY);
     cx.save();
     if(scope){cx.beginPath();cx.arc(mx,my,scopeR,0,Math.PI*2);cx.clip();}
     cx.strokeStyle='rgba('+beamCol+',0.85)';cx.lineWidth=1.5+c*3;cx.setLineDash([6,4]);
     cx.beginPath();cx.moveTo(gun.x,gun.y);cx.lineTo(mx,my);cx.stroke();
     cx.setLineDash([]);
-    if(r*zoom>6){cx.strokeStyle='rgba('+beamCol+',0.6)';cx.lineWidth=1.5+c*1.5;
-      cx.beginPath();cx.arc(mx,my,r*zoom,0,Math.PI*2);cx.stroke();}
+    if(r*VZ>6){cx.strokeStyle='rgba('+beamCol+',0.6)';cx.lineWidth=1.5+c*1.5;
+      cx.beginPath();cx.arc(mx,my,r*VZ,0,Math.PI*2);cx.stroke();}
     if(!scope){
       if(oi>=0){
         var s2=ohSrc[oi],pr=Math.min(1,(s2.extMs||0)/(CFG.bleedControlSeconds*1000)),s2s=toScreen(s2.x,s2.y);
@@ -1685,7 +1717,11 @@ function evtPos(e){
   var rect=cv.getBoundingClientRect();
   return {x:(e.clientX-rect.left)*(W/rect.width),y:(e.clientY-rect.top)*(H/rect.height)};
 }
-function aim(p){mx=p.x;my=p.y;var w=toWorld(mx,my);wmx=w.x;wmy=w.y;}
+function aim(p){
+  handX=p.x;handY=p.y;
+  if(scopeView()){setCamTarget(p);return;}
+  mx=p.x;my=p.y;var w=toWorld(mx,my);wmx=w.x;wmy=w.y;
+}
 function startFire(by){
   if(down)return;
   down=true;fireBy=by;prevWX=null;prevWY=null;
@@ -1714,6 +1750,7 @@ function updatePinch(){
   var p=pointerList();if(p.length<2)return;
   var a=p[0],b=p[1],midX=(a.x+b.x)/2,midY=(a.y+b.y)/2;
   var nz=Math.min(MAX_ZOOM,Math.max(1,pinch.z*(Math.hypot(a.x-b.x,a.y-b.y)||1)/pinch.d));
+  if(scopeView()){zoom=nz;return;}
   zoom=nz;panX=midX-pinch.wx*nz;panY=midY-pinch.wy*nz;clampPan();
 }
 function isFireKey(e){return (CFG.fireKeys||['Space']).indexOf(e.code)>=0;}
@@ -1728,6 +1765,7 @@ function attachListeners(){
     var p=evtPos(e),factor=e.deltaY<0?1.1:0.909;
     var nz=Math.min(MAX_ZOOM,Math.max(1.0,zoom*factor));
     if(nz===zoom)return;
+    if(scopeView()){zoom=nz;return;}   // in the scope, scrolling only changes the distance
     panX=p.x-(p.x-panX)*(nz/zoom);panY=p.y-(p.y-panY)*(nz/zoom);zoom=nz;
     clampPan();aim(p);
   },{passive:false});
@@ -1735,7 +1773,7 @@ function attachListeners(){
   cv.addEventListener('pointerdown',function(e){
     var p=evtPos(e);
     if(e.pointerType==='mouse'){
-      if(e.button===2){e.preventDefault();if(zoom>1.0){panning=true;panStartX=p.x;panStartY=p.y;panStartPX=panX;panStartPY=panY;}return;}
+      if(e.button===2){e.preventDefault();if(zoom>1.0&&!scopeView()){panning=true;panStartX=p.x;panStartY=p.y;panStartPX=panX;panStartPY=panY;}return;}
       if(e.button!==0)return;
     }else{
       pointers[e.pointerId]=p;
@@ -1797,7 +1835,13 @@ function attachListeners(){
   $('finishBtn').addEventListener('click',function(){finishSession();});
   $('backBtn').addEventListener('click',backToMenu);
   $('coachBtn').addEventListener('click',backToMenu);
-  $('scopeBtn').addEventListener('click',function(){if(assess())return;scopeMode=!scopeMode;syncUi();});
+  $('scopeBtn').addEventListener('click',function(){if(assess())return;scopeMode=!scopeMode;if(scopeMode)setCamTarget({x:handX,y:handY});syncUi();});
+  $('mirrorBtn').addEventListener('click',function(){
+    mirrored=!mirrored;lsSet('ttts-mirrored',mirrored?'on':'off');
+    setCamTarget({x:handX,y:handY});camX=camTX;camY=camTY;
+    if(state==='running')logEvent('Mirrored hands '+(mirrored?'on':'off'));
+    syncUi();
+  });
   $('showTargetsBtn').addEventListener('click',function(){
     if(assess()||tutorial)return;
     showTargets=!showTargets;
